@@ -25,6 +25,7 @@ import io.ballerina.stdlib.websocket.ModuleUtils;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -53,7 +54,7 @@ public class WebSocketConnector {
     public static Object writeTextMessage(Environment env, BObject wsConnection, BString text) {
         WebSocketEventObserver eventObserver = WebSocketEventObserver.of(wsConnection);
         long messageBytes = eventObserver.isEnabled() ? WebSocketEventObserver.utf8Length(text.getValue()) : 0;
-        eventObserver.tagRuntimeCall(env);
+        WebSocketEventTracingUtil.traceMessage(WebSocketEventTracingUtil.startCall(env, wsConnection), messageBytes);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             AtomicBoolean textCallbackCompleted = new AtomicBoolean(false);
@@ -164,7 +165,7 @@ public class WebSocketConnector {
     public static Object writeBinaryMessage(Environment env, BObject wsConnection, BArray binaryData) {
         WebSocketEventObserver eventObserver = WebSocketEventObserver.of(wsConnection);
         long messageBytes = binaryData.size();
-        eventObserver.tagRuntimeCall(env);
+        WebSocketEventTracingUtil.traceMessage(WebSocketEventTracingUtil.startCall(env, wsConnection), messageBytes);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection
@@ -255,7 +256,7 @@ public class WebSocketConnector {
     }
 
     public static Object ping(Environment env, BObject wsConnection, BArray binaryData) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection
@@ -283,7 +284,7 @@ public class WebSocketConnector {
     }
 
     public static Object pong(Environment env, BObject wsConnection, BArray binaryData) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection

@@ -27,6 +27,7 @@ import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.client.listener.SyncClientConnectorListener;
 import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -49,7 +50,7 @@ public class Close {
 
     public static Object externClose(Environment env, BObject wsConnection, long statusCode, BString reason,
                                      Object bTimeoutInSecs) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection

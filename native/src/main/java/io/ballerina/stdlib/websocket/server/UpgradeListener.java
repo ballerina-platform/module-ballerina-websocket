@@ -27,6 +27,8 @@ import io.ballerina.stdlib.websocket.WebSocketUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Map;
+
 /**
  * The ServerHandshakeListener that dispatches the onOpen resource onSuccess.
  */
@@ -36,18 +38,20 @@ class UpgradeListener implements ServerHandshakeListener {
     private final WebSocketServerService wsService;
     private final Object dispatchingService;
     private final WebSocketConnectionManager connectionManager;
+    private final Map<String, String> connectionTraceContext;
 
     UpgradeListener(WebSocketServerService wsService, WebSocketConnectionManager connectionManager,
-            Object dispatchingService) {
+            Object dispatchingService, Map<String, String> connectionTraceContext) {
         this.wsService = wsService;
         this.connectionManager = connectionManager;
         this.dispatchingService = dispatchingService;
+        this.connectionTraceContext = connectionTraceContext;
     }
 
     @Override
     public void onSuccess(WebSocketConnection webSocketConnection) {
         BObject webSocketCaller = WebSocketUtil.createAndPopulateWebSocketCaller(webSocketConnection, wsService,
-                connectionManager);
+                connectionManager, connectionTraceContext);
         wsService.addWsService(webSocketConnection.getChannelId(), dispatchingService);
         WebSocketResourceDispatcher.dispatchOnOpen(webSocketConnection, webSocketCaller, wsService);
     }

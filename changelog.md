@@ -6,7 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
-- Add the event-integration `event_*` metrics for clients and listeners
+- Add the event-integration `event_*` metrics and span tags for clients and listeners
+- Propagate the trace context on the upgrade request so a connection's handler spans join the client's trace
 
 ### Changed
 - Update to Ballerina 2201.14.2

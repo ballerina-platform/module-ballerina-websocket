@@ -19,6 +19,8 @@
 package io.ballerina.stdlib.websocket.observability;
 
 import io.ballerina.runtime.api.values.BObject;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
+import io.netty.handler.codec.http.HttpHeaders;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -26,11 +28,15 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Tests the parts of the WebSocket event observability that do not need a connection.
  */
 public class WebSocketEventObservabilityTest {
+
+    private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
     @Test
     public void testEndpointOfUrl() {
@@ -186,5 +192,47 @@ public class WebSocketEventObservabilityTest {
         observer.opened("c1");
         Assert.assertFalse(observer.isLinkUp());
         Assert.assertFalse(WebSocketEventObserver.of((BObject) null).isEnabled());
+    }
+
+    @Test
+    public void testTraceHeadersOfUpgradeRequest() {
+        HttpHeaders headers = new DefaultHttpHeaders();
+        headers.add("Traceparent", TRACEPARENT);
+        headers.add("tracestate", "vendor=1");
+        headers.add("Authorization", "Bearer token");
+        Map<String, String> traceHeaders = WebSocketEventTracingUtil.traceHeadersOf(headers);
+        Assert.assertEquals(traceHeaders.get("traceparent"), TRACEPARENT);
+        Assert.assertEquals(traceHeaders.get("tracestate"), "vendor=1");
+        Assert.assertEquals(traceHeaders.size(), 2);
+    }
+
+    @Test
+    public void testNoTraceparentNoContext() {
+        HttpHeaders headers = new DefaultHttpHeaders();
+        headers.add("tracestate", "vendor=1");
+        Assert.assertTrue(WebSocketEventTracingUtil.traceHeadersOf(headers).isEmpty());
+        Assert.assertTrue(WebSocketEventTracingUtil.traceHeadersOf((HttpHeaders) null).isEmpty());
+    }
+
+    @Test
+    public void testApplicationHeadersWin() {
+        Map<String, String> custom = new HashMap<>();
+        custom.put("TraceParent", "00-11111111111111111111111111111111-2222222222222222-01");
+        custom.put("x-app", "1");
+        Map<String, String> trace = new HashMap<>();
+        trace.put("traceparent", TRACEPARENT);
+        trace.put("baggage", "k=v");
+        Map<String, String> merged = WebSocketEventTracingUtil.withTraceHeaders(custom, trace);
+        Assert.assertEquals(merged.get("TraceParent"), "00-11111111111111111111111111111111-2222222222222222-01");
+        Assert.assertNull(merged.get("traceparent"));
+        Assert.assertEquals(merged.get("baggage"), "k=v");
+        Assert.assertEquals(merged.get("x-app"), "1");
+    }
+
+    @Test
+    public void testNoTraceHeadersKeepsCustomHeaders() {
+        Map<String, String> merged = WebSocketEventTracingUtil.withTraceHeaders(Map.of("x-app", "1"), Map.of());
+        Assert.assertEquals(merged, Map.of("x-app", "1"));
+        Assert.assertTrue(WebSocketEventTracingUtil.withTraceHeaders(null, null).isEmpty());
     }
 }

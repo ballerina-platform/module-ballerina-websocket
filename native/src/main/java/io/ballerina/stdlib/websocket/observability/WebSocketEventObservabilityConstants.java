@@ -52,6 +52,7 @@ public final class WebSocketEventObservabilityConstants {
     // Destination tags
     static final String TAG_DESTINATION_TEMPLATE = "destination.template";
     static final String TAG_DESTINATION_KIND = "destination.kind";
+    static final String TAG_DESTINATION_NAME = "destination.name";
     static final String TAG_CONSUMER_GROUP = "consumer.group";
     static final String TAG_DESTINATION_PARTITION = "destination.partition";
 
@@ -64,6 +65,10 @@ public final class WebSocketEventObservabilityConstants {
     static final String TAG_EVENT_BACKFILL = "event.backfill";
     static final String TAG_LINK_KIND = "link.kind";
     static final String TAG_LINK_TRANSITION = "link.transition";
+
+    // Event-scoped tags, recorded on spans only
+    static final String TAG_EVENT_SIZE = "event.size";
+    static final String TAG_CONNECTION_ID = "websocket.connection_id";
 
     public static final String NONE = "none";
     static final String OTHER_ERROR = "_OTHER";

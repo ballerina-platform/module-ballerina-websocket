@@ -97,6 +97,12 @@ public class WebSocketUtil {
     public static BObject createAndPopulateWebSocketCaller(WebSocketConnection webSocketConnection,
             WebSocketServerService wsService,
             WebSocketConnectionManager connectionManager) {
+        return createAndPopulateWebSocketCaller(webSocketConnection, wsService, connectionManager, Map.of());
+    }
+
+    public static BObject createAndPopulateWebSocketCaller(WebSocketConnection webSocketConnection,
+            WebSocketServerService wsService,
+            WebSocketConnectionManager connectionManager, Map<String, String> connectionTraceContext) {
         BObject webSocketCaller = ValueCreator
                 .createObjectValue(ModuleUtils.getWebsocketModule(), WebSocketConstants.WEBSOCKET_CALLER,
                         StringUtils.fromString(""), null, null);
@@ -113,7 +119,7 @@ public class WebSocketUtil {
         WebSocketObservabilityUtil.observeConnection(
                 connectionManager.getConnectionInfo(webSocketConnection.getChannelId()));
         WebSocketEventObserver.attachToCaller(webSocketCaller, localAddressOf(webSocketConnection),
-                wsService.getDestinationTemplate()).opened(webSocketConnection.getChannelId());
+                wsService.getDestinationTemplate(), connectionTraceContext).opened(webSocketConnection.getChannelId());
 
         return webSocketCaller;
     }

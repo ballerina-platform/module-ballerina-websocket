@@ -34,8 +34,10 @@ import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.client.listener.SyncClientConnectorListener;
 import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -50,6 +52,8 @@ public class SyncInitEndpoint {
     private static final String BACK_OF_FACTOR = "backOffFactor";
 
     public static Object initEndpoint(Environment env, BObject wsSyncClient) {
+        // Read before yielding, while the span creating the client is current
+        Map<String, String> traceHeaders = WebSocketEventTracingUtil.currentTraceHeaders(env);
         return env.yieldAndRun(() -> {
             final CompletableFuture<Object> balFuture = new CompletableFuture<>();
             AtomicBoolean callbackCompleted = new AtomicBoolean(false);
@@ -70,7 +74,7 @@ public class SyncInitEndpoint {
                     callbackCompleted.set(true);
                     return ModuleUtils.getResult(balFuture);
                 }
-                populateSyncClientConnectorConfig(clientEndpointConfig, clientConnectorConfig, scheme);
+                populateSyncClientConnectorConfig(clientEndpointConfig, clientConnectorConfig, scheme, traceHeaders);
                 WebSocketEventObserver.attachToClient(wsSyncClient, remoteUrl);
                 if (WebSocketUtil.hasRetryConfig(wsSyncClient)) {
                     @SuppressWarnings(WebSocketConstants.UNCHECKED)
@@ -110,7 +114,7 @@ public class SyncInitEndpoint {
 
     private static void populateSyncClientConnectorConfig(BMap<BString, Object> clientEndpointConfig,
             WebSocketClientConnectorConfig clientConnectorConfig,
-            String scheme) {
+            String scheme, Map<String, String> traceHeaders) {
         clientConnectorConfig.setAutoRead(false); // Frames should be read only when client starts reading
         clientConnectorConfig.setSubProtocols(WebSocketUtil.findNegotiableSubProtocols(clientEndpointConfig));
         @SuppressWarnings(WebSocketConstants.UNCHECKED)
@@ -119,8 +123,11 @@ public class SyncInitEndpoint {
         clientConnectorConfig.setIdleTimeoutInMillis(Math.toIntExact(handshakeTimeoutInSeconds) * 1000);
         BMap<BString, Object> headerValues = (BMap<BString, Object>) clientEndpointConfig
                 .getMapValue(WebSocketConstants.CUSTOM_HEADERS);
-        if (headerValues != null) {
-            clientConnectorConfig.addHeaders(WebSocketUtil.getCustomHeaders(headerValues));
+        Map<String, String> customHeaders = headerValues != null ? WebSocketUtil.getCustomHeaders(headerValues)
+                : Map.of();
+        Map<String, String> headers = WebSocketEventTracingUtil.withTraceHeaders(customHeaders, traceHeaders);
+        if (!headers.isEmpty()) {
+            clientConnectorConfig.addHeaders(headers);
         }
 
         clientConnectorConfig.setMaxFrameSize(WebSocketUtil.findMaxFrameSize(clientEndpointConfig));

@@ -62,6 +62,7 @@ import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketTextMessag
 import io.ballerina.stdlib.http.transport.message.HttpCarbonRequest;
 import io.ballerina.stdlib.http.uri.URIUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.OnUpgradeResourceCallback;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -288,7 +289,7 @@ public class WebSocketResourceDispatcher {
         }
         Map<String, Object> properties = new HashMap<>();
         properties.put(HttpConstants.INBOUND_MESSAGE, httpCarbonMessage);
-        ObserverContext upgradeContext = WebSocketEventObserver.createUpgradeContext(
+        ObserverContext upgradeContext = WebSocketEventTracingUtil.createUpgradeContext(httpCarbonMessage,
                 wsService.getDestinationTemplate());
         if (upgradeContext != null) {
             properties.put(ObservabilityConstants.KEY_OBSERVER_CONTEXT, upgradeContext);
@@ -1158,7 +1159,7 @@ public class WebSocketResourceDispatcher {
             Object result;
             try {
                 Map<String, Object> properties = ModuleUtils.getProperties(resource);
-                ObserverContext observerContext = WebSocketEventObserver.createHandlerContext(connectionInfo,
+                ObserverContext observerContext = WebSocketEventTracingUtil.createHandlerContext(connectionInfo,
                         resource);
                 if (observerContext != null) {
                     properties.put(ObservabilityConstants.KEY_OBSERVER_CONTEXT, observerContext);

@@ -27,6 +27,7 @@ import io.ballerina.runtime.api.values.BString;
 import io.ballerina.stdlib.http.transport.contract.websocket.ServerHandshakeFuture;
 import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketHandshaker;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.HttpHeaders;
 
@@ -69,7 +70,8 @@ public class OnUpgradeResourceCallback {
             ServerHandshakeFuture future = webSocketHandshaker
                     .handshake(wsService.getNegotiableSubProtocols(), wsService.getIdleTimeoutInSeconds() * 1000,
                             headers, wsService.getMaxFrameSize());
-            future.setHandshakeListener(new UpgradeListener(wsService, connectionManager, result));
+            future.setHandshakeListener(new UpgradeListener(wsService, connectionManager, result,
+                    WebSocketEventTracingUtil.connectionTraceContextOf(webSocketHandshaker.getHttpCarbonRequest())));
         }
     }
 

@@ -22,7 +22,7 @@ import io.ballerina.stdlib.websocket.ModuleUtils;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.client.listener.SyncClientConnectorListener;
-import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 
 import java.util.concurrent.CompletableFuture;
@@ -33,7 +33,7 @@ import java.util.concurrent.CompletableFuture;
 public class WebSocketSyncConnector {
 
     public static Object readTextMessage(Environment env, BObject wsConnection) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             final CompletableFuture<Object> callback = new CompletableFuture<>();
             try {
@@ -68,7 +68,7 @@ public class WebSocketSyncConnector {
     }
 
     public static Object readBinaryMessage(Environment env, BObject wsConnection) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             final CompletableFuture<Object> callback = new CompletableFuture<>();
             try {
@@ -82,7 +82,7 @@ public class WebSocketSyncConnector {
     }
 
     public static Object readMessage(Environment env, BObject wsConnection, BTypedesc targetType) {
-        WebSocketEventObserver.of(wsConnection).tagRuntimeCall(env);
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             final CompletableFuture<Object> callback = new CompletableFuture<>();
             try {

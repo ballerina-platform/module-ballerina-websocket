@@ -31,6 +31,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.util.Locale;
+import java.util.Map;
 
 import static io.ballerina.stdlib.websocket.observability.WebSocketEventObservabilityConstants.NONE;
 
@@ -57,6 +58,7 @@ public final class WebSocketEventObserver {
     private String channelId;
     private volatile int closeCode = WebSocketEventObservabilityConstants.CLOSE_CODE_NONE;
     private volatile String failure;
+    private volatile Map<String, String> connectionTraceContext = Map.of();
 
     WebSocketEventObserver(boolean enabled, String type, String serverAddress, String serverPort,
                            String destination) {
@@ -80,10 +82,12 @@ public final class WebSocketEventObserver {
     }
 
     public static WebSocketEventObserver attachToCaller(BObject caller, SocketAddress localAddress,
-                                                        String destinationTemplate) {
+                                                        String destinationTemplate,
+                                                        Map<String, String> connectionTraceContext) {
         String[] endpoint = socketEndpoint(localAddress);
         WebSocketEventObserver observer = new WebSocketEventObserver(isObserved(),
                 WebSocketEventObservabilityConstants.TYPE_LISTENER, endpoint[0], endpoint[1], destinationTemplate);
+        observer.setConnectionTraceContext(connectionTraceContext);
         caller.addNativeData(NATIVE_DATA_KEY, observer);
         return observer;
     }
@@ -109,12 +113,33 @@ public final class WebSocketEventObserver {
         return new WebSocketEventObserver(false, WebSocketEventObservabilityConstants.TYPE_CLIENT, NONE, NONE, NONE);
     }
 
+    // Not only metrics: tracing reads the observer for span tags
     private static boolean isObserved() {
-        return ObserveUtils.isMetricsEnabled();
+        return ObserveUtils.isObservabilityEnabled();
+    }
+
+    String getServerAddress() {
+        return serverAddress;
+    }
+
+    String getServerPort() {
+        return serverPort;
+    }
+
+    String getDestination() {
+        return destination;
     }
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    Map<String, String> getConnectionTraceContext() {
+        return connectionTraceContext;
+    }
+
+    void setConnectionTraceContext(Map<String, String> traceContext) {
+        this.connectionTraceContext = traceContext == null ? Map.of() : Map.copyOf(traceContext);
     }
 
     synchronized boolean isLinkUp() {
@@ -283,39 +308,6 @@ public final class WebSocketEventObserver {
         try {
             ObserverContext context = ObserveUtils.getObserverContextOfCurrentFrame(env);
             tagRuntimeContext(context);
-            return context;
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    /**
-     * Returns the observer context of an upgrade resource run, tagged so that its runtime metrics can be filtered
-     * like the {@code event_*} metrics, or {@code null} when nothing is observed.
-     */
-    public static ObserverContext createUpgradeContext(String destinationTemplate) {
-        if (!ObserveUtils.isObservabilityEnabled()) {
-            return null;
-        }
-        ObserverContext context = new ObserverContext();
-        new WebSocketEventObserver(true, WebSocketEventObservabilityConstants.TYPE_LISTENER, NONE, NONE,
-                destinationTemplate).tagRuntimeContext(context);
-        return context;
-    }
-
-    /**
-     * Returns the observer context of a handler run, tagged so that its runtime metrics can be filtered like the
-     * {@code event_*} metrics, or {@code null} when nothing is observed.
-     */
-    public static ObserverContext createHandlerContext(WebSocketConnectionInfo connectionInfo, String handlerName) {
-        if (!ObserveUtils.isObservabilityEnabled() || connectionInfo == null) {
-            return null;
-        }
-        try {
-            ObserverContext context = ObserveUtils.isTracingEnabled() ? new WebSocketObserverContext(connectionInfo)
-                    : new ObserverContext();
-            of(connectionInfo).tagRuntimeContext(context);
-            context.addTag(WebSocketEventObservabilityConstants.TAG_HANDLER_NAME, handlerName);
             return context;
         } catch (Throwable t) {
             return null;
