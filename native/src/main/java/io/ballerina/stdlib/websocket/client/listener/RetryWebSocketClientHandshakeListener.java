@@ -26,6 +26,7 @@ import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.client.RetryContext;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 import org.slf4j.Logger;
@@ -77,6 +78,7 @@ public class RetryWebSocketClientHandshakeListener implements ClientHandshakeLis
             }
         }
         WebSocketObservabilityUtil.observeConnection(connectionInfo);
+        WebSocketEventObserver.of(webSocketClient).opened(webSocketConnection.getChannelId());
         WebSocketUtil.adjustContextOnSuccess(retryConfig);
     }
 
@@ -86,6 +88,7 @@ public class RetryWebSocketClientHandshakeListener implements ClientHandshakeLis
             webSocketClient.addNativeData(WebSocketConstants.HTTP_RESPONSE, HttpUtil.createResponseStruct(response));
         }
         setWebSocketOpenConnectionInfo(null, webSocketClient, wsService);
+        WebSocketEventObserver.of(webSocketClient).connectFailed(throwable);
         if (throwable instanceof IOException && WebSocketUtil.reconnect(connectionInfo, balFuture, callbackCompleted)) {
             return;
         }

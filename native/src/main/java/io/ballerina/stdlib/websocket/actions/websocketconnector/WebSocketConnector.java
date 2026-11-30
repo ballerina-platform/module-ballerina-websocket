@@ -24,6 +24,8 @@ import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketWriteTimeO
 import io.ballerina.stdlib.websocket.ModuleUtils;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventTracingUtil;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -50,6 +52,9 @@ public class WebSocketConnector {
     private static final Logger log = LoggerFactory.getLogger(WebSocketConnector.class);
 
     public static Object writeTextMessage(Environment env, BObject wsConnection, BString text) {
+        WebSocketEventObserver eventObserver = WebSocketEventObserver.of(wsConnection);
+        long messageBytes = eventObserver.isEnabled() ? WebSocketEventObserver.utf8Length(text.getValue()) : 0;
+        WebSocketEventTracingUtil.traceMessage(WebSocketEventTracingUtil.startCall(env, wsConnection), messageBytes);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             AtomicBoolean textCallbackCompleted = new AtomicBoolean(false);
@@ -91,11 +96,16 @@ public class WebSocketConnector {
                                         textCallbackCompleted);
                                 WebSocketObservabilityUtil
                                         .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, connectionInfo);
+                                eventObserver.published(true, messageBytes);
                             } else {
                                 if (WebSocketUtil.hasRetryConfig(wsConnection) && !textCallbackCompleted.get()) {
-                                    WebSocketUtil.reconnectForWrite(connectionInfo, balFuture, textCallbackCompleted,
-                                            text.getValue(), null);
+                                    // The retry listener records whether the message is sent in the end
+                                    if (!WebSocketUtil.reconnectForWrite(connectionInfo, balFuture,
+                                            textCallbackCompleted, text.getValue(), null)) {
+                                        eventObserver.published(false, 0);
+                                    }
                                 } else {
+                                    eventObserver.published(false, 0);
                                     if (!textCallbackCompleted.get()) {
                                         WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture,
                                                 future.cause(), textCallbackCompleted);
@@ -108,6 +118,7 @@ public class WebSocketConnector {
                 WebSocketObservabilityUtil.observeError(WebSocketObservabilityUtil.getConnectionInfo(wsConnection),
                         WebSocketObservabilityConstants.ERROR_TYPE_MESSAGE_SENT,
                         WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, e.getMessage());
+                eventObserver.published(false, 0);
                 WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture, e, textCallbackCompleted);
             } finally {
                 release(byteBuf);
@@ -152,6 +163,9 @@ public class WebSocketConnector {
     }
 
     public static Object writeBinaryMessage(Environment env, BObject wsConnection, BArray binaryData) {
+        WebSocketEventObserver eventObserver = WebSocketEventObserver.of(wsConnection);
+        long messageBytes = binaryData.size();
+        WebSocketEventTracingUtil.traceMessage(WebSocketEventTracingUtil.startCall(env, wsConnection), messageBytes);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection
@@ -196,11 +210,16 @@ public class WebSocketConnector {
                                 WebSocketObservabilityUtil
                                         .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_BINARY,
                                                 connectionInfo);
+                                eventObserver.published(true, messageBytes);
                             } else {
                                 if (WebSocketUtil.hasRetryConfig(wsConnection) && !binaryCallbackCompleted.get()) {
-                                    WebSocketUtil.reconnectForWrite(connectionInfo, balFuture, binaryCallbackCompleted,
-                                            null, binaryData);
+                                    // The retry listener records whether the message is sent in the end
+                                    if (!WebSocketUtil.reconnectForWrite(connectionInfo, balFuture,
+                                            binaryCallbackCompleted, null, binaryData)) {
+                                        eventObserver.published(false, 0);
+                                    }
                                 } else {
+                                    eventObserver.published(false, 0);
                                     if (!binaryCallbackCompleted.get()) {
                                         WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture,
                                                 future.cause(), binaryCallbackCompleted);
@@ -213,6 +232,7 @@ public class WebSocketConnector {
                 WebSocketObservabilityUtil.observeError(WebSocketObservabilityUtil.getConnectionInfo(wsConnection),
                         WebSocketObservabilityConstants.ERROR_TYPE_MESSAGE_SENT,
                         WebSocketObservabilityConstants.MESSAGE_TYPE_BINARY, e.getMessage());
+                eventObserver.published(false, 0);
                 WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture, e, binaryCallbackCompleted);
             } finally {
                 release(byteBuf);
@@ -236,6 +256,7 @@ public class WebSocketConnector {
     }
 
     public static Object ping(Environment env, BObject wsConnection, BArray binaryData) {
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection
@@ -263,6 +284,7 @@ public class WebSocketConnector {
     }
 
     public static Object pong(Environment env, BObject wsConnection, BArray binaryData) {
+        WebSocketEventTracingUtil.startCall(env, wsConnection);
         return env.yieldAndRun(() -> {
             CompletableFuture<Object> balFuture = new CompletableFuture<>();
             WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) wsConnection

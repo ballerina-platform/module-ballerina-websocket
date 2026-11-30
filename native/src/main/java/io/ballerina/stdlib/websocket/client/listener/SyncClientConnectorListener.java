@@ -39,6 +39,8 @@ import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketTextMessag
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketResourceDispatcher;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObservabilityConstants;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 import org.ballerinalang.langlib.value.FromJsonStringWithType;
@@ -78,6 +80,8 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
     @Override
     public void onMessage(WebSocketTextMessage webSocketTextMessage) {
         ReadState read = this.readState;
+        long payloadBytes = -1;
+        long bindingStart = 0;
         Type targetType = null;
         if (read.targetType() != null) {
             targetType = TypeUtils.getReferredType(read.targetType().getDescribingType());
@@ -88,6 +92,9 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
             boolean finalFragment = webSocketTextMessage.isFinalFragment();
             if (finalFragment) {
                 stringAggregator.appendAggregateString(webSocketTextMessage.getText());
+                payloadBytes = observer().isEnabled()
+                        ? WebSocketEventObserver.utf8Length(stringAggregator.getAggregateString()) : 0;
+                bindingStart = System.nanoTime();
                 Object message;
                 int typeTag = targetType == null ? TypeTags.STRING_TAG : targetType.getTag();
                 switch (typeTag) {
@@ -115,7 +122,9 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
                         break;
                 }
                 stringAggregator.resetAggregateString();
-                completeRead(read, toReadResult(read, message));
+                Object result = toReadResult(read, message);
+                observeReceived(result, payloadBytes, bindingStart);
+                completeRead(read, result);
                 requestNextFrameIfClosing();
             } else {
                 stringAggregator.appendAggregateString(webSocketTextMessage.getText());
@@ -123,6 +132,7 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
             }
         } catch (IllegalAccessException | BError e) {
             if (e instanceof BError) {
+                observeReceived(e, payloadBytes, bindingStart);
                 completeRead(read, WebSocketUtil
                         .createWebsocketError(String.format("data binding failed: %s", e),
                                 WebSocketConstants.ErrorCode.Error));
@@ -190,6 +200,8 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
     @Override
     public void onMessage(WebSocketBinaryMessage webSocketBinaryMessage) {
         ReadState read = this.readState;
+        long payloadBytes = -1;
+        long bindingStart = 0;
         Type targetType = null;
         if (read.targetType() != null) {
             targetType = TypeUtils.getReferredType(read.targetType().getDescribingType());
@@ -202,6 +214,8 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
                 byteArrAggregator.appendAggregateArr(webSocketBinaryMessage.getByteArray());
                 byte[] binMsg = byteArrAggregator.getAggregateByteArr();
                 byteArrAggregator.resetAggregateByteArr();
+                payloadBytes = binMsg.length;
+                bindingStart = System.nanoTime();
                 Object message;
                 int typeTag = targetType == null || targetType.toString().equals(WebSocketConstants.BYTE_ARRAY) ?
                         BYTE_TAG : targetType.getTag();
@@ -229,7 +243,9 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
                                 ValueCreator.createTypedescValue(targetType));
                         break;
                 }
-                completeRead(read, toReadResult(read, message));
+                Object result = toReadResult(read, message);
+                observeReceived(result, payloadBytes, bindingStart);
+                completeRead(read, result);
                 requestNextFrameIfClosing();
             } else {
                 byteArrAggregator.appendAggregateArr(webSocketBinaryMessage.getByteArray());
@@ -237,6 +253,7 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
             }
         } catch (IllegalAccessException | IOException | BError e) {
             if (e instanceof BError) {
+                observeReceived(e, payloadBytes, bindingStart);
                 completeRead(read, WebSocketUtil
                         .createWebsocketError(String.format("data binding failed: %s", e),
                                 WebSocketConstants.ErrorCode.Error));
@@ -255,6 +272,7 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
 
     @Override
     public void onMessage(WebSocketCloseMessage webSocketCloseMessage) {
+        observer().closeCode(webSocketCloseMessage.getCloseCode());
         ReadState read = this.readState;
         if (read.callback() == null || read.completed().get()) {
             return;
@@ -296,6 +314,7 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
 
     @Override
     public void onError(WebSocketConnection webSocketConnection, Throwable throwable) {
+        observer().error(throwable);
         ReadState read = this.readState;
         if (read.callback() == null || read.completed().get()) {
             return;
@@ -318,6 +337,7 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
     @Override
     public void onClose(WebSocketConnection webSocketConnection) {
         WebSocketObservabilityUtil.observeClose(connectionInfo);
+        observer().connectionClosed(webSocketConnection.getChannelId());
         if (connectionInfo.getCallbacks().size() > 0) {
             connectionInfo.getCallbacks().forEach(callback -> {
                 callback.complete(WebSocketUtil.createWebsocketError(WebSocketConstants.CONNECTION_CLOSED,
@@ -328,6 +348,21 @@ public class SyncClientConnectorListener implements WebSocketConnectorListener {
             WebSocketUtil.setListenerOpenField(connectionInfo);
         } catch (IllegalAccessException e) {
             // Ignore as at this point connection closure error is returned to the user
+        }
+    }
+
+    private WebSocketEventObserver observer() {
+        return WebSocketEventObserver.of(connectionInfo);
+    }
+
+    private void observeReceived(Object result, long payloadBytes, long bindingStart) {
+        if (payloadBytes < 0) {
+            return;
+        }
+        if (result instanceof BError) {
+            observer().receivedNotBound(WebSocketEventObservabilityConstants.NONE, result, bindingStart, payloadBytes);
+        } else {
+            observer().receivedAndBound(WebSocketEventObservabilityConstants.NONE, bindingStart, payloadBytes);
         }
     }
 

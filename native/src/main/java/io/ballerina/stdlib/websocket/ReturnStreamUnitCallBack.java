@@ -26,6 +26,7 @@ import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketConnection;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -135,11 +136,14 @@ public class ReturnStreamUnitCallBack implements Handler {
                         if (channelFuture.isSuccess()) {
                             WebSocketObservabilityUtil
                                     .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, connectionInfo);
+                            WebSocketEventObserver.of(connectionInfo).published(true, noBytes);
                         } else {
+                            WebSocketEventObserver.of(connectionInfo).published(false, 0);
                             dispatchOnError(connectionInfo, future.cause(), true);
                         }
                     }));
         } catch (IllegalAccessException | IllegalStateException e) {
+            WebSocketEventObserver.of(connectionInfo).published(false, 0);
             dispatchOnError(connectionInfo, e, true);
         } finally {
             release(byteBuf);

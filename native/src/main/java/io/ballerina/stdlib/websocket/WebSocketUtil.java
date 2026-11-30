@@ -47,6 +47,7 @@ import io.ballerina.stdlib.websocket.client.listener.RetryWriteBinaryHandshakeLi
 import io.ballerina.stdlib.websocket.client.listener.RetryWriteTextHandshakeListener;
 import io.ballerina.stdlib.websocket.client.listener.SyncClientConnectorListener;
 import io.ballerina.stdlib.websocket.client.listener.WebSocketHandshakeListener;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionManager;
@@ -62,6 +63,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -95,6 +97,12 @@ public class WebSocketUtil {
     public static BObject createAndPopulateWebSocketCaller(WebSocketConnection webSocketConnection,
             WebSocketServerService wsService,
             WebSocketConnectionManager connectionManager) {
+        return createAndPopulateWebSocketCaller(webSocketConnection, wsService, connectionManager, Map.of());
+    }
+
+    public static BObject createAndPopulateWebSocketCaller(WebSocketConnection webSocketConnection,
+            WebSocketServerService wsService,
+            WebSocketConnectionManager connectionManager, Map<String, String> connectionTraceContext) {
         BObject webSocketCaller = ValueCreator
                 .createObjectValue(ModuleUtils.getWebsocketModule(), WebSocketConstants.WEBSOCKET_CALLER,
                         StringUtils.fromString(""), null, null);
@@ -110,8 +118,18 @@ public class WebSocketUtil {
         //Observe new connection
         WebSocketObservabilityUtil.observeConnection(
                 connectionManager.getConnectionInfo(webSocketConnection.getChannelId()));
+        WebSocketEventObserver.attachToCaller(webSocketCaller, localAddressOf(webSocketConnection),
+                wsService.getDestinationTemplate(), connectionTraceContext).opened(webSocketConnection.getChannelId());
 
         return webSocketCaller;
+    }
+
+    private static SocketAddress localAddressOf(WebSocketConnection webSocketConnection) {
+        try {
+            return webSocketConnection.getChannel().localAddress();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     public static void populatWebSocketEndpoint(WebSocketConnection webSocketConnection,

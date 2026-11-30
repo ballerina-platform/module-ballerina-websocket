@@ -44,6 +44,7 @@ dependencies {
     implementation group: 'io.netty', name: 'netty-handler-proxy', version:"${nettyVersion}"
 
     testImplementation group: 'com.mashape.unirest', name: 'unirest-java', version:"${unirestVersion}"
+    testImplementation group: 'org.testng', name: 'testng', version: "${testngVersion}"
 }
 
 test {
@@ -68,6 +69,7 @@ tasks.withType(Checkstyle) {
 }
 
 checkstyleMain.dependsOn(":checkstyle:downloadCheckstyleRuleFiles")
+checkstyleTest.dependsOn(":checkstyle:downloadCheckstyleRuleFiles")
 
 spotbugsMain {
     def classLoader = plugins["com.github.spotbugs"].class.classLoader

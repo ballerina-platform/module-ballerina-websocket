@@ -34,6 +34,7 @@ import io.ballerina.stdlib.http.uri.URIUtil;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketResourceDispatcher;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 
@@ -136,6 +137,8 @@ public class WebSocketServerListener implements WebSocketConnectorListener {
     @Override
     public void onClose(WebSocketConnection webSocketConnection) {
         WebSocketObservabilityUtil.observeClose(getConnectionInfo(webSocketConnection));
+        WebSocketEventObserver.of(getConnectionInfo(webSocketConnection))
+                .connectionClosed(webSocketConnection.getChannelId());
         try {
             WebSocketUtil.setListenerOpenField(
                     connectionManager.removeConnectionInfo(webSocketConnection.getChannelId()));
@@ -146,6 +149,7 @@ public class WebSocketServerListener implements WebSocketConnectorListener {
 
     @Override
     public void onError(WebSocketConnection webSocketConnection, Throwable throwable) {
+        WebSocketEventObserver.of(getConnectionInfo(webSocketConnection)).error(throwable);
         WebSocketResourceDispatcher.dispatchOnError(getConnectionInfo(webSocketConnection), throwable, true);
     }
 

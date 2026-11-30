@@ -41,13 +41,10 @@ public class WebSocketTracingUtil {
             return;
         }
         ObserverContext observerContext = ObserveUtils.getObserverContextOfCurrentFrame(environment);
+        // Never create a context: one without a span breaks the next observed call on the strand
         if (observerContext != null) {
             setTags(observerContext, connectionInfo);
-            return;
         }
-        observerContext = new ObserverContext();
-        ObserveUtils.setObserverContextToCurrentFrame(environment, observerContext);
-        setTags(observerContext, connectionInfo);
     }
 
     private static void setTags(ObserverContext observerContext, WebSocketConnectionInfo connectionInfo) {

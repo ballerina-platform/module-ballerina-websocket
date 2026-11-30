@@ -26,6 +26,7 @@ import io.ballerina.stdlib.http.transport.message.HttpCarbonResponse;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 
@@ -63,6 +64,8 @@ public class WebSocketHandshakeListener implements ClientHandshakeListener {
         setWebSocketOpenConnectionInfo(webSocketConnection, webSocketClient, wsService);
         connectorListener.setConnectionInfo(connectionInfo);
         webSocketConnection.removeReadIdleStateHandler();
+        // Before the future completes, so a close by the initializer cannot run ahead of it
+        WebSocketEventObserver.of(webSocketClient).opened(webSocketConnection.getChannelId());
         if (!callbackCompleted.get()) {
             balFuture.complete(null);
             callbackCompleted.set(true);
@@ -76,6 +79,7 @@ public class WebSocketHandshakeListener implements ClientHandshakeListener {
             webSocketClient.addNativeData(WebSocketConstants.HTTP_RESPONSE, HttpUtil.createResponseStruct(response));
         }
         setWebSocketOpenConnectionInfo(null, webSocketClient, wsService);
+        WebSocketEventObserver.of(webSocketClient).connectFailed(t);
         if (!callbackCompleted.get()) {
             balFuture.complete(WebSocketUtil.createErrorByType(t));
             callbackCompleted.set(true);
