@@ -29,6 +29,7 @@ import io.ballerina.runtime.api.values.BStream;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.runtime.api.values.BXml;
 import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketConnection;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -230,13 +231,16 @@ public final class WebSocketResourceCallback implements Handler {
                         if (future.isSuccess()) {
                             WebSocketObservabilityUtil
                                     .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_BINARY, connectionInfo);
+                            WebSocketEventObserver.of(connectionInfo).published(true, noBytes);
                             webSocketConnection.readNextFrame();
                         } else {
+                            WebSocketEventObserver.of(connectionInfo).published(false, 0);
                             dispatchOnError(connectionInfo, future.cause(), true);
                         }
                     }));
         } catch (IllegalAccessException | IllegalStateException e) {
             log.error("Error occurred when pushing binary data", e);
+            WebSocketEventObserver.of(connectionInfo).published(false, 0);
             dispatchOnError(connectionInfo, e, true);
         } finally {
             release(byteBuf);
@@ -274,13 +278,16 @@ public final class WebSocketResourceCallback implements Handler {
                         if (channelFuture.isSuccess()) {
                             WebSocketObservabilityUtil
                                     .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, connectionInfo);
+                            WebSocketEventObserver.of(connectionInfo).published(true, noBytes);
                             webSocketConnection.readNextFrame();
                         } else {
+                            WebSocketEventObserver.of(connectionInfo).published(false, 0);
                             dispatchOnError(connectionInfo, future.cause(), true);
                         }
                     }));
         } catch (IllegalAccessException | IllegalStateException e) {
             log.error("Error occurred when pushing text data", e);
+            WebSocketEventObserver.of(connectionInfo).published(false, 0);
             dispatchOnError(connectionInfo, e, true);
         } finally {
             release(byteBuf);

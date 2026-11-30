@@ -46,7 +46,7 @@ import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.runtime.api.values.BValue;
 import io.ballerina.runtime.observability.ObservabilityConstants;
-import io.ballerina.runtime.observability.ObserveUtils;
+import io.ballerina.runtime.observability.ObserverContext;
 import io.ballerina.stdlib.constraint.Constraints;
 import io.ballerina.stdlib.http.api.HttpConstants;
 import io.ballerina.stdlib.http.api.HttpUtil;
@@ -61,8 +61,8 @@ import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketHandshaker
 import io.ballerina.stdlib.http.transport.contract.websocket.WebSocketTextMessage;
 import io.ballerina.stdlib.http.transport.message.HttpCarbonRequest;
 import io.ballerina.stdlib.http.uri.URIUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
-import io.ballerina.stdlib.websocket.observability.WebSocketObserverContext;
 import io.ballerina.stdlib.websocket.server.OnUpgradeResourceCallback;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionManager;
@@ -288,6 +288,11 @@ public class WebSocketResourceDispatcher {
         }
         Map<String, Object> properties = new HashMap<>();
         properties.put(HttpConstants.INBOUND_MESSAGE, httpCarbonMessage);
+        ObserverContext upgradeContext = WebSocketEventObserver.createUpgradeContext(
+                wsService.getDestinationTemplate());
+        if (upgradeContext != null) {
+            properties.put(ObservabilityConstants.KEY_OBSERVER_CONTEXT, upgradeContext);
+        }
         BObject balservice = wsService.getBalService();
         String function = resourceFunction.getName();
         OnUpgradeResourceCallback handler = new OnUpgradeResourceCallback(webSocketHandshaker, wsService,
@@ -413,6 +418,9 @@ public class WebSocketResourceDispatcher {
                 webSocketConnection.readNextFrame();
                 return;
             }
+            WebSocketEventObserver eventObserver = WebSocketEventObserver.of(connectionInfo);
+            long payloadBytes = eventObserver.isEnabled()
+                    ? WebSocketEventObserver.utf8Length(stringAggregator.getAggregateString()) : 0;
             String dispatchingKey = ((WebSocketServerService) wsService).getDispatchingKey();
             Optional<String> dispatchingValue = getDispatchingValue(dispatchingKey, stringAggregator);
             Optional<String> customRemoteMethodName = dispatchingValue
@@ -443,6 +451,7 @@ public class WebSocketResourceDispatcher {
                 hasOnCustomError = dispatchingFunctions.containsKey(errorMethodName);
             }
             if (onTextMessageResource == null) {
+                eventObserver.receivedWithoutHandler(payloadBytes);
                 stringAggregator.resetAggregateString();
                 webSocketConnection.readNextFrame();
                 return;
@@ -450,6 +459,8 @@ public class WebSocketResourceDispatcher {
             boolean validationEnabled = (boolean) wsService.getBalService().getNativeData(CONSTRAINT_VALIDATION);
             Parameter[] parameters = onTextMessageResource.getParameters();
             Object[] bValues = new Object[parameters.length];
+            String handlerName = onTextMessageResource.getName();
+            long bindingStart = System.nanoTime();
 
             int index = 0;
             try {
@@ -460,6 +471,7 @@ public class WebSocketResourceDispatcher {
                     if (typeTag == INTERSECTION_TAG) {
                         List<Type> memberTypes = ((IntersectionType) param.type).getConstituentTypes();
                         if (invalidInputParams(webSocketConnection, param.type, memberTypes)) {
+                            eventObserver.receivedNotBound(handlerName, null, bindingStart, payloadBytes);
                             return;
                         }
                         readOnly = true;
@@ -474,6 +486,7 @@ public class WebSocketResourceDispatcher {
                     }
                     Object bValue = getBvaluesForTextMessage(paramType, typeTag, wsEndpoint, stringAggregator);
                     if (bValue instanceof BError bError) {
+                        eventObserver.receivedNotBound(handlerName, bError, bindingStart, payloadBytes);
                         handleError(connectionInfo, bError, hasOnCustomError, errorMethodName, hasOnError);
                         stringAggregator.resetAggregateString();
                         return;
@@ -488,6 +501,7 @@ public class WebSocketResourceDispatcher {
                             BError validationErr = WebSocketUtil.createWebsocketErrorWithCause(
                                     String.format("data validation failed: %s", validationResult),
                                     WebSocketConstants.ErrorCode.PayloadValidationError, (BError) validationResult);
+                            eventObserver.receivedNotBound(handlerName, validationErr, bindingStart, payloadBytes);
                             dispatchOnError(connectionInfo, validationErr, true);
                             stringAggregator.resetAggregateString();
                             return;
@@ -496,10 +510,12 @@ public class WebSocketResourceDispatcher {
                     bValues[index++] = bValue;
                 }
             } catch (BError error) {
+                eventObserver.receivedNotBound(handlerName, error, bindingStart, payloadBytes);
                 handleError(connectionInfo, error, hasOnCustomError, errorMethodName, hasOnError);
                 stringAggregator.resetAggregateString();
                 return;
             }
+            eventObserver.receivedAndBound(handlerName, bindingStart, payloadBytes);
             executeResource(wsService, (BObject) dispatchingService,
                     new WebSocketResourceCallback(connectionInfo, onTextMessageResource.getName(),
                             wsService.getRuntime()), bValues, connectionInfo, onTextMessageResource.getName());
@@ -623,6 +639,10 @@ public class WebSocketResourceDispatcher {
             boolean hasOnError = Arrays.stream(remoteFunctions).anyMatch(remoteFunc -> remoteFunc.getName()
                     .equals(WebSocketConstants.RESOURCE_NAME_ON_ERROR));
             if (onBinaryMessageResource == null) {
+                if (binaryMessage.isFinalFragment()) {
+                    WebSocketEventObserver.of(connectionInfo)
+                            .receivedWithoutHandler(binaryMessage.getByteBuffer().remaining());
+                }
                 webSocketConnection.readNextFrame();
                 return;
             }
@@ -700,6 +720,10 @@ public class WebSocketResourceDispatcher {
         boolean validationEnabled = (boolean) wsService.getBalService().getNativeData(CONSTRAINT_VALIDATION);
         Parameter[] parameters = onBinaryMessageResource.getParameters();
         Object[] bValues = new Object[parameters.length];
+        WebSocketEventObserver eventObserver = WebSocketEventObserver.of(connectionInfo);
+        String handlerName = onBinaryMessageResource.getName();
+        long payloadBytes = byteArray.length;
+        long bindingStart = System.nanoTime();
         int index = 0;
         try {
             for (Parameter param : parameters) {
@@ -710,6 +734,7 @@ public class WebSocketResourceDispatcher {
                 if (typeName == INTERSECTION_TAG) {
                     List<Type> memberTypes = ((IntersectionType) param.type).getConstituentTypes();
                     if (invalidInputParams(webSocketConnection, param.type, memberTypes)) {
+                        eventObserver.receivedNotBound(handlerName, null, bindingStart, payloadBytes);
                         return;
                     }
                     readOnly = true;
@@ -751,6 +776,7 @@ public class WebSocketResourceDispatcher {
                         break;
                 }
                 if (bValue instanceof BError) {
+                    eventObserver.receivedNotBound(handlerName, bValue, bindingStart, payloadBytes);
                     handleDataBindingError(connectionInfo, hasOnError, (BError) bValue);
                     return;
                 }
@@ -764,17 +790,20 @@ public class WebSocketResourceDispatcher {
                         BError validationErr = WebSocketUtil.createWebsocketErrorWithCause(
                                 String.format("data validation failed: %s", validationResult),
                                 WebSocketConstants.ErrorCode.PayloadValidationError, (BError) validationResult);
+                        eventObserver.receivedNotBound(handlerName, validationErr, bindingStart, payloadBytes);
                         dispatchOnError(connectionInfo, validationErr, true);
                         return;
                     }
                 }
                 bValues[index++] = bValue;
             }
+            eventObserver.receivedAndBound(handlerName, bindingStart, payloadBytes);
             executeResource(wsService, balservice, new WebSocketResourceCallback(connectionInfo,
                             onBinaryMessageResource.getName(), wsService.getRuntime()), bValues, connectionInfo,
                     onBinaryMessageResource.getName());
         } catch (IllegalAccessException | BError e) {
             if (e instanceof BError) {
+                eventObserver.receivedNotBound(handlerName, e, bindingStart, payloadBytes);
                 handleDataBindingError(connectionInfo, hasOnError, (BError) e);
                 return;
             }
@@ -865,6 +894,7 @@ public class WebSocketResourceDispatcher {
     public static void dispatchOnClose(WebSocketConnectionInfo connectionInfo, WebSocketCloseMessage closeMessage,
             boolean server) {
         WebSocketObservabilityUtil.observeOnMessage(MESSAGE_TYPE_CLOSE, connectionInfo);
+        WebSocketEventObserver.of(connectionInfo).closeCode(closeMessage.getCloseCode());
         try {
             WebSocketUtil.setListenerOpenField(connectionInfo);
             WebSocketConnection webSocketConnection = connectionInfo.getWebSocketConnection();
@@ -1128,8 +1158,9 @@ public class WebSocketResourceDispatcher {
             Object result;
             try {
                 Map<String, Object> properties = ModuleUtils.getProperties(resource);
-                if (ObserveUtils.isTracingEnabled()) {
-                    WebSocketObserverContext observerContext = new WebSocketObserverContext(connectionInfo);
+                ObserverContext observerContext = WebSocketEventObserver.createHandlerContext(connectionInfo,
+                        resource);
+                if (observerContext != null) {
                     properties.put(ObservabilityConstants.KEY_OBSERVER_CONTEXT, observerContext);
                 }
                 StrandMetadata strandMetadata = new StrandMetadata(isIsolated(balservice, resource), properties);

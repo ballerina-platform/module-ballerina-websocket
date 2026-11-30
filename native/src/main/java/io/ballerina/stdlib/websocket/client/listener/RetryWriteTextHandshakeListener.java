@@ -27,6 +27,7 @@ import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.actions.websocketconnector.WebSocketConnector;
 import io.ballerina.stdlib.websocket.client.RetryContext;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityConstants;
 import io.ballerina.stdlib.websocket.observability.WebSocketObservabilityUtil;
 import io.ballerina.stdlib.websocket.server.WebSocketConnectionInfo;
@@ -77,6 +78,8 @@ public class RetryWriteTextHandshakeListener implements ClientHandshakeListener 
         connectorListener.setConnectionInfo(connectionInfo);
         webSocketConnection.removeReadIdleStateHandler();
         WebSocketObservabilityUtil.observeConnection(connectionInfo);
+        WebSocketEventObserver eventObserver = WebSocketEventObserver.of(clientEndpoint);
+        eventObserver.opened(webSocketConnection.getChannelId());
         WebSocketConnectionInfo connectionInfo = (WebSocketConnectionInfo) clientEndpoint
                 .getNativeData(WebSocketConstants.NATIVE_DATA_WEBSOCKET_CONNECTION_INFO);
         PromiseCombiner promiseCombiner = new PromiseCombiner(ImmediateEventExecutor.INSTANCE);
@@ -113,9 +116,11 @@ public class RetryWriteTextHandshakeListener implements ClientHandshakeListener 
                                     textCallbackCompleted);
                             WebSocketObservabilityUtil
                                     .observeSend(WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, connectionInfo);
+                            eventObserver.published(true, WebSocketEventObserver.utf8Length(message));
                             WebSocketUtil.adjustContextOnSuccess((RetryContext) clientEndpoint
                                     .getNativeData(WebSocketConstants.RETRY_CONFIG.toString()));
                         } else {
+                            eventObserver.published(false, 0);
                             if (!textCallbackCompleted.get()) {
                                 WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture, future.cause(),
                                         textCallbackCompleted);
@@ -126,6 +131,7 @@ public class RetryWriteTextHandshakeListener implements ClientHandshakeListener 
             WebSocketObservabilityUtil.observeError(WebSocketObservabilityUtil.getConnectionInfo(clientEndpoint),
                     WebSocketObservabilityConstants.ERROR_TYPE_MESSAGE_SENT,
                     WebSocketObservabilityConstants.MESSAGE_TYPE_TEXT, e.getMessage());
+            eventObserver.published(false, 0);
             WebSocketUtil.setCallbackFunctionBehaviour(connectionInfo, balFuture, e, textCallbackCompleted);
         } finally {
             release(byteBuf);
@@ -137,10 +143,14 @@ public class RetryWriteTextHandshakeListener implements ClientHandshakeListener 
     public void onError(Throwable throwable, HttpCarbonResponse httpCarbonResponse) {
         setWebSocketOpenConnectionInfo(null, clientEndpoint,
                 (WebSocketService) clientEndpoint.getNativeData(WebSocketConstants.CALL_BACK_SERVICE));
+        WebSocketEventObserver eventObserver = WebSocketEventObserver.of(clientEndpoint);
+        eventObserver.connectFailed(throwable);
         if (throwable instanceof IOException && WebSocketUtil.reconnectForWrite(connectionInfo, balFuture,
                 textCallbackCompleted, message, null)) {
             return;
         }
+        // The reconnects are exhausted, so the message is lost
+        eventObserver.published(false, 0);
         if (!textCallbackCompleted.get()) {
             balFuture.complete(WebSocketUtil.createErrorByType(throwable));
             textCallbackCompleted.set(true);

@@ -21,6 +21,8 @@ package io.ballerina.stdlib.websocket.server;
 import io.ballerina.runtime.api.Runtime;
 import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.types.ObjectType;
+import io.ballerina.runtime.api.types.ResourceMethodType;
+import io.ballerina.runtime.api.types.ServiceType;
 import io.ballerina.runtime.api.utils.TypeUtils;
 import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BObject;
@@ -29,6 +31,7 @@ import io.ballerina.stdlib.websocket.ModuleUtils;
 import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +56,7 @@ public class WebSocketServerService extends WebSocketService {
     private boolean enableValidation = true;
     private String dispatchingKey = null;
     private int connectionClosureTimeout = getDefaultConnectionClosureTimeout();
+    private volatile String destinationTemplate = null;
 
     public WebSocketServerService(BObject service, Runtime runtime, String basePath) {
         super(service, runtime);
@@ -117,6 +121,28 @@ public class WebSocketServerService extends WebSocketService {
     public void setBasePathToServiceObj(String basePath) {
         service.addNativeData(WebSocketConstants.NATIVE_DATA_BASE_PATH, basePath);
         this.basePath = basePath;
+        this.destinationTemplate = null;
+    }
+
+    /**
+     * Returns the base path plus the upgrade resource path, with wildcards for path parameters.
+     */
+    public String getDestinationTemplate() {
+        String template = destinationTemplate;
+        if (template == null) {
+            String[] resourcePath = null;
+            try {
+                ResourceMethodType[] resources = ((ServiceType) TypeUtils.getType(service)).getResourceMethods();
+                if (resources.length > 0) {
+                    resourcePath = resources[0].getResourcePath();
+                }
+            } catch (RuntimeException e) {
+                // The base path alone is used
+            }
+            template = WebSocketEventObserver.destinationTemplate(basePath, resourcePath);
+            destinationTemplate = template;
+        }
+        return template;
     }
 
     public String getDispatchingKey() {

@@ -33,6 +33,7 @@ import io.ballerina.stdlib.websocket.WebSocketConstants;
 import io.ballerina.stdlib.websocket.WebSocketService;
 import io.ballerina.stdlib.websocket.WebSocketUtil;
 import io.ballerina.stdlib.websocket.client.listener.SyncClientConnectorListener;
+import io.ballerina.stdlib.websocket.observability.WebSocketEventObserver;
 
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
@@ -70,6 +71,7 @@ public class SyncInitEndpoint {
                     return ModuleUtils.getResult(balFuture);
                 }
                 populateSyncClientConnectorConfig(clientEndpointConfig, clientConnectorConfig, scheme);
+                WebSocketEventObserver.attachToClient(wsSyncClient, remoteUrl);
                 if (WebSocketUtil.hasRetryConfig(wsSyncClient)) {
                     @SuppressWarnings(WebSocketConstants.UNCHECKED)
                     BMap<BString, Object> retryConfig = (BMap<BString, Object>) clientEndpointConfig

@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- Add the event-integration `event_*` metrics for clients and listeners
+
 ### Changed
 - Update to Ballerina 2201.14.2
 
