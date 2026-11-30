@@ -64,12 +64,13 @@ public class WebSocketHandshakeListener implements ClientHandshakeListener {
         setWebSocketOpenConnectionInfo(webSocketConnection, webSocketClient, wsService);
         connectorListener.setConnectionInfo(connectionInfo);
         webSocketConnection.removeReadIdleStateHandler();
+        // Before the future completes, so a close by the initializer cannot run ahead of it
+        WebSocketEventObserver.of(webSocketClient).opened(webSocketConnection.getChannelId());
         if (!callbackCompleted.get()) {
             balFuture.complete(null);
             callbackCompleted.set(true);
         }
         WebSocketObservabilityUtil.observeConnection(connectionInfo);
-        WebSocketEventObserver.of(webSocketClient).opened(webSocketConnection.getChannelId());
     }
 
     @Override

@@ -48,7 +48,8 @@ public final class WebSocketEventTracingUtil {
     private static final Logger log = LoggerFactory.getLogger(WebSocketEventTracingUtil.class);
 
     private static final String TRACEPARENT = "traceparent";
-    private static final List<String> TRACE_HEADERS = List.of(TRACEPARENT, "tracestate", "baggage");
+    private static final String TRACESTATE = "tracestate";
+    private static final List<String> TRACE_HEADERS = List.of(TRACEPARENT, TRACESTATE, "baggage");
     private static final String UPGRADE_CONTEXT_PROPERTY = "WebSocketUpgradeObserverContext";
 
     private WebSocketEventTracingUtil() {
@@ -210,13 +211,18 @@ public final class WebSocketEventTracingUtil {
         if (traceHeaders == null || traceHeaders.isEmpty()) {
             return merged;
         }
+        // A tracestate belongs to its traceparent, so it is not inherited when the application chose another trace
+        boolean ownTraceparent = hasHeader(merged, TRACEPARENT);
         traceHeaders.forEach((key, value) -> {
-            boolean present = merged.keySet().stream().anyMatch(existing -> existing.equalsIgnoreCase(key));
-            if (!present) {
+            if (!hasHeader(merged, key) && !(ownTraceparent && TRACESTATE.equalsIgnoreCase(key))) {
                 merged.put(key, value);
             }
         });
         return merged;
+    }
+
+    private static boolean hasHeader(Map<String, String> headers, String name) {
+        return headers.keySet().stream().anyMatch(existing -> existing.equalsIgnoreCase(name));
     }
 
     static BSpan spanOf(ObserverContext context) {

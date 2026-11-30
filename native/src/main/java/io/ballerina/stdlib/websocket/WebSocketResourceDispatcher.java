@@ -640,10 +640,8 @@ public class WebSocketResourceDispatcher {
             boolean hasOnError = Arrays.stream(remoteFunctions).anyMatch(remoteFunc -> remoteFunc.getName()
                     .equals(WebSocketConstants.RESOURCE_NAME_ON_ERROR));
             if (onBinaryMessageResource == null) {
-                if (binaryMessage.isFinalFragment()) {
-                    WebSocketEventObserver.of(connectionInfo)
-                            .receivedWithoutHandler(binaryMessage.getByteBuffer().remaining());
-                }
+                WebSocketEventObserver.of(connectionInfo).receivedFragmentWithoutHandler(
+                        binaryMessage.getByteBuffer().remaining(), binaryMessage.isFinalFragment());
                 webSocketConnection.readNextFrame();
                 return;
             }

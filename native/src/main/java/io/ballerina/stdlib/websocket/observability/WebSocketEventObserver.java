@@ -32,6 +32,7 @@ import java.net.SocketAddress;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static io.ballerina.stdlib.websocket.observability.WebSocketEventObservabilityConstants.NONE;
 
@@ -59,6 +60,7 @@ public final class WebSocketEventObserver {
     private volatile int closeCode = WebSocketEventObservabilityConstants.CLOSE_CODE_NONE;
     private volatile String failure;
     private volatile Map<String, String> connectionTraceContext = Map.of();
+    private final AtomicLong unhandledFragmentBytes = new AtomicLong();
 
     WebSocketEventObserver(boolean enabled, String type, String serverAddress, String serverPort,
                            String destination) {
@@ -172,6 +174,7 @@ public final class WebSocketEventObserver {
         channelId = connectionChannelId;
         closeCode = WebSocketEventObservabilityConstants.CLOSE_CODE_NONE;
         failure = null;
+        unhandledFragmentBytes.set(0);
     }
 
     public void connectFailed(Throwable error) {
@@ -239,6 +242,22 @@ public final class WebSocketEventObserver {
     public void receivedWithoutHandler(long bytes) {
         received(WebSocketEventObservabilityConstants.OUTCOME_SKIPPED,
                 WebSocketEventObservabilityConstants.REASON_NO_HANDLER_MATCHED, NONE, bytes);
+    }
+
+    // Fragments of an unhandled message are not aggregated, so only their sizes are summed
+    public void receivedFragmentWithoutHandler(long bytes, boolean finalFragment) {
+        if (!enabled) {
+            return;
+        }
+        long messageBytes = unhandledMessageBytes(bytes, finalFragment);
+        if (finalFragment) {
+            receivedWithoutHandler(messageBytes);
+        }
+    }
+
+    // The bytes of the message so far; the final fragment resets the sum
+    long unhandledMessageBytes(long bytes, boolean finalFragment) {
+        return finalFragment ? unhandledFragmentBytes.getAndSet(0) + bytes : unhandledFragmentBytes.addAndGet(bytes);
     }
 
     public void receivedAndBound(String handlerName, long startNanos, long bytes) {

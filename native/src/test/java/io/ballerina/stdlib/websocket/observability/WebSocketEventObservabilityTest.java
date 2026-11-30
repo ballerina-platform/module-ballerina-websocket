@@ -221,12 +221,39 @@ public class WebSocketEventObservabilityTest {
         custom.put("x-app", "1");
         Map<String, String> trace = new HashMap<>();
         trace.put("traceparent", TRACEPARENT);
+        trace.put("tracestate", "vendor=1");
         trace.put("baggage", "k=v");
         Map<String, String> merged = WebSocketEventTracingUtil.withTraceHeaders(custom, trace);
         Assert.assertEquals(merged.get("TraceParent"), "00-11111111111111111111111111111111-2222222222222222-01");
         Assert.assertNull(merged.get("traceparent"));
+        Assert.assertNull(merged.get("tracestate"));
         Assert.assertEquals(merged.get("baggage"), "k=v");
         Assert.assertEquals(merged.get("x-app"), "1");
+        Assert.assertEquals(merged.size(), 3);
+
+        custom.put("TraceState", "app=1");
+        merged = WebSocketEventTracingUtil.withTraceHeaders(custom, trace);
+        Assert.assertEquals(merged.get("TraceState"), "app=1");
+        Assert.assertNull(merged.get("tracestate"));
+    }
+
+    @Test
+    public void testCapturedTracestateFollowsCapturedTraceparent() {
+        Map<String, String> merged = WebSocketEventTracingUtil.withTraceHeaders(Map.of("x-app", "1"),
+                Map.of("traceparent", TRACEPARENT, "tracestate", "vendor=1"));
+        Assert.assertEquals(merged.get("traceparent"), TRACEPARENT);
+        Assert.assertEquals(merged.get("tracestate"), "vendor=1");
+    }
+
+    @Test
+    public void testUnhandledFragmentsAreSummed() {
+        WebSocketEventObserver observer = new WebSocketEventObserver(true, "listener", "localhost", "9090", "/ws");
+        Assert.assertEquals(observer.unhandledMessageBytes(3, false), 3);
+        Assert.assertEquals(observer.unhandledMessageBytes(2, true), 5);
+        Assert.assertEquals(observer.unhandledMessageBytes(4, true), 4);
+        observer.unhandledMessageBytes(3, false);
+        observer.opened("c1");
+        Assert.assertEquals(observer.unhandledMessageBytes(2, true), 2);
     }
 
     @Test
